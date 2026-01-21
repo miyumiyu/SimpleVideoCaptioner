@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>動画テキスト埋め込みツール</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* カスタムスクロールバーなど */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #888; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #555; 
+        }
+        .canvas-container {
+            background-image: 
+                linear-gradient(45deg, #ccc 25%, transparent 25%), 
+                linear-gradient(-45deg, #ccc 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #ccc 75%), 
+                linear-gradient(-45deg, transparent 75%, #ccc 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+        /* ドラッグ時のカーソル制御用クラス */
+        .cursor-grab { cursor: grab; }
+        .cursor-grabbing { cursor: grabbing; }
+        /* ドラッグオーバー時のスタイル */
+        .drag-active {
+            border-color: #4f46e5 !important;
+            background-color: #eef2ff !important;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen text-gray-800 font-sans">
+
+    <div class="max-w-6xl mx-auto p-4 md:p-8">
+        <!-- Header -->
+        <header class="mb-8 text-center">
+            <h1 class="text-3xl font-bold text-indigo-600 mb-2">動画テキスト埋め込みツール</h1>
+            <p class="text-gray-600">ブラウザ上で動画にテキストを合成して保存できます（MP4/WebM対応）</p>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <!-- Left Column: Controls -->
+            <div class="lg:col-span-1 space-y-6 bg-white p-6 rounded-xl shadow-md h-fit">
+                
+                <!-- File Upload (Drag & Drop) -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">1. 動画を選択 (MP4)</label>
+                    <div id="dropZone" class="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center hover:border-indigo-500 hover:bg-indigo-50 transition-colors cursor-pointer flex flex-col items-center justify-center group">
+                        <input type="file" id="videoInput" accept="video/mp4,video/webm" class="hidden"/>
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10 text-gray-400 group-hover:text-indigo-500 mb-2 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                        </svg>
+                        <p class="text-sm text-gray-600 font-medium group-hover:text-indigo-700">クリックして動画を選択</p>
+                        <p class="text-xs text-gray-500 mt-1">またはドラッグ＆ドロップ</p>
+                        <p id="fileNameDisplay" class="text-xs text-indigo-600 mt-2 font-bold hidden"></p>
+                    </div>
+                </div>
+
+                <hr class="border-gray-200">
+
+                <!-- Text Settings -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">2. テキスト設定</label>
+                    <p class="text-xs text-indigo-600 mb-3">※プレビュー画面の文字をドラッグして位置を移動できます</p>
+                    
+                    <div class="mb-3">
+                        <label class="text-xs text-gray-500">埋め込むテキスト</label>
+                        <input type="text" id="textInput" value="ここにテキストを入力" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border p-2">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="text-xs text-gray-500">フォント</label>
+                        <select id="fontFamily" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border p-2 bg-white">
+                            <option value="sans-serif">ゴシック体 (標準)</option>
+                            <option value="serif">明朝体</option>
+                            <option value="monospace">等幅フォント</option>
+                            <option value="'Arial Black', sans-serif">太字ゴシック (Arial Black)</option>
+                            <option value="Impact, sans-serif">インパクト (Impact)</option>
+                            <option value="'Comic Sans MS', sans-serif">コミック (Comic Sans)</option>
+                        </select>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3 mb-3">
+                        <div>
+                            <label class="text-xs text-gray-500">文字色</label>
+                            <input type="color" id="textColor" value="#ffffff" class="mt-1 block w-full h-8 cursor-pointer border rounded">
+                        </div>
+                        <div>
+                            <label class="text-xs text-gray-500">フチの色</label>
+                            <input type="color" id="strokeColor" value="#000000" class="mt-1 block w-full h-8 cursor-pointer border rounded">
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="text-xs text-gray-500 flex justify-between">
+                            <span>サイズ</span>
+                            <span id="fontSizeVal">48px</span>
+                        </label>
+                        <input type="range" id="fontSize" min="10" max="200" value="48" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="text-xs text-gray-500 flex justify-between">
+                            <span>フチの太さ</span>
+                            <span id="strokeWidthVal">2px</span>
+                        </label>
+                        <input type="range" id="strokeWidth" min="0" max="20" value="2" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+                    </div>
+                </div>
+
+                <!-- Action Button -->
+                <div class="pt-4">
+                    <button id="renderBtn" disabled class="w-full flex justify-center py-3 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors">
+                        動画を生成してダウンロード
+                    </button>
+                    <p class="text-xs text-gray-500 mt-2 text-center">※動画の長さ分、処理に時間がかかります</p>
+                </div>
+            </div>
+
+            <!-- Right Column: Preview -->
+            <div class="lg:col-span-2 flex flex-col gap-4">
+                <div class="bg-white p-4 rounded-xl shadow-md">
+                    <div class="flex justify-between items-center mb-2">
+                        <h2 class="text-lg font-semibold text-gray-800">プレビュー</h2>
+                        <span id="videoTime" class="text-sm font-mono text-gray-500">00:00 / 00:00</span>
+                    </div>
+                    
+                    <!-- Canvas Container -->
+                    <div class="canvas-container w-full aspect-video bg-gray-200 rounded flex items-center justify-center overflow-hidden relative">
+                        <canvas id="mainCanvas" class="max-w-full max-h-full shadow-lg cursor-default"></canvas>
+                        
+                        <!-- Overlay Loading/Processing -->
+                        <div id="processingOverlay" class="hidden absolute inset-0 bg-black/80 flex flex-col items-center justify-center text-white z-10">
+                            <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-white mb-4"></div>
+                            <p class="text-lg font-bold mb-2">動画生成中...</p>
+                            <p class="text-sm text-gray-300">タブを閉じずにそのままお待ちください</p>
+                            <p id="progressText" class="text-xl mt-4 font-mono">0%</p>
+                        </div>
+                    </div>
+
+                    <!-- Video Controls (Custom) -->
+                    <div class="mt-4 flex items-center gap-4">
+                        <button id="playPauseBtn" class="p-2 rounded-full hover:bg-gray-100 disabled:opacity-50" disabled>
+                            <svg id="playIcon" xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                            <svg id="pauseIcon" xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-700 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                        </button>
+                        <input type="range" id="seekBar" value="0" class="flex-grow h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer disabled:opacity-50" disabled>
+                    </div>
+                </div>
+
+                <!-- Download Area -->
+                <div id="downloadArea" class="hidden bg-green-50 border border-green-200 p-4 rounded-xl flex justify-between items-center animate-pulse">
+                    <div>
+                        <p class="font-bold text-green-800">生成完了！</p>
+                        <p class="text-sm text-green-600">以下のリンクからダウンロードしてください。</p>
+                    </div>
+                    <a id="downloadLink" href="#" download="edited_video.mp4" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-6 rounded shadow transition-colors">
+                        ダウンロード
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hidden Video Element for Source -->
+    <video id="sourceVideo" playsinline muted crossOrigin="anonymous" class="hidden"></video>
+
+    <script>
+        // Elements
+        const dropZone = document.getElementById('dropZone');
+        const videoInput = document.getElementById('videoInput');
+        const fileNameDisplay = document.getElementById('fileNameDisplay');
+        const sourceVideo = document.getElementById('sourceVideo');
+        const canvas = document.getElementById('mainCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Inputs
+        const textInput = document.getElementById('textInput');
+        const fontFamily = document.getElementById('fontFamily');
+        const textColor = document.getElementById('textColor');
+        const strokeColor = document.getElementById('strokeColor');
+        const fontSize = document.getElementById('fontSize');
+        const strokeWidth = document.getElementById('strokeWidth');
+        
+        // Displays
+        const fontSizeVal = document.getElementById('fontSizeVal');
+        const strokeWidthVal = document.getElementById('strokeWidthVal');
+        
+        // Controls
+        const renderBtn = document.getElementById('renderBtn');
+        const playPauseBtn = document.getElementById('playPauseBtn');
+        const playIcon = document.getElementById('playIcon');
+        const pauseIcon = document.getElementById('pauseIcon');
+        const seekBar = document.getElementById('seekBar');
+        const videoTime = document.getElementById('videoTime');
+        const processingOverlay = document.getElementById('processingOverlay');
+        const progressText = document.getElementById('progressText');
+        const downloadArea = document.getElementById('downloadArea');
+        const downloadLink = document.getElementById('downloadLink');
+
+        let isPlaying = false;
+        let animationId;
+        let isProcessing = false;
+        let mediaRecorder;
+        let recordedChunks = [];
+
+        // State for Text Position (Percentage 0-100)
+        let textPos = { x: 50, y: 80 };
+
+        // Dragging State
+        let isDragging = false;
+        let dragStart = { x: 0, y: 0 };
+        let textPosStart = { x: 0, y: 0 };
+        let textMetric = null; // Store hit area
+
+        // --- Drag & Drop & File Handling ---
+
+        dropZone.addEventListener('click', () => videoInput.click());
+
+        // Prevent default drag behaviors
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, preventDefaults, false);
+            document.body.addEventListener(eventName, preventDefaults, false);
+        });
+
+        function preventDefaults(e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+
+        // Highlight drop zone
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropZone.addEventListener(eventName, highlight, false);
+        });
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, unhighlight, false);
+        });
+
+        function highlight(e) {
+            dropZone.classList.add('drag-active');
+        }
+
+        function unhighlight(e) {
+            dropZone.classList.remove('drag-active');
+        }
+
+        // Handle Dropped File
+        dropZone.addEventListener('drop', handleDrop, false);
+        function handleDrop(e) {
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            handleFile(files[0]);
+        }
+
+        // Handle Input Change
+        videoInput.addEventListener('change', function(e) {
+            handleFile(e.target.files[0]);
+        });
+
+        function handleFile(file) {
+            if (!file) return;
+            
+            // Check file type
+            if (!file.type.match('video.*')) {
+                alert("動画ファイルを選択してください");
+                return;
+            }
+
+            // Display file name
+            fileNameDisplay.textContent = `選択中: ${file.name}`;
+            fileNameDisplay.classList.remove('hidden');
+
+            const url = URL.createObjectURL(file);
+            sourceVideo.src = url;
+            
+            // 動画の設定リセット（重要）
+            sourceVideo.currentTime = 0;
+        }
+
+        // --- Video Event Listeners (Correct Loading Order) ---
+
+        // 1. メタデータ読み込み（サイズ確定）
+        sourceVideo.onloadedmetadata = () => {
+            canvas.width = sourceVideo.videoWidth;
+            canvas.height = sourceVideo.videoHeight;
+            
+            // Reset controls
+            seekBar.max = sourceVideo.duration;
+            seekBar.value = 0;
+            updateTimeDisplay();
+            
+            // Enable buttons
+            renderBtn.disabled = false;
+            playPauseBtn.disabled = false;
+            seekBar.disabled = false;
+        };
+
+        // 2. データ読み込み完了時
+        sourceVideo.onloadeddata = () => {
+            // ここで明示的に0秒地点へシークを要求することで、確実にフレームを用意させる
+            sourceVideo.currentTime = 0; 
+        };
+
+        // 3. シーク完了（フレーム準備完了）時
+        // ここで描画するのが最も確実です
+        sourceVideo.onseeked = () => {
+            if (!isPlaying && !isProcessing) {
+                drawFrame();
+            }
+        };
+
+
+        // Input Changes (Sync Values and Redraw)
+        const inputs = [textInput, fontFamily, textColor, strokeColor, fontSize, strokeWidth];
+        inputs.forEach(input => {
+            input.addEventListener('input', () => {
+                updateLabels();
+                if (!isPlaying && !isProcessing) drawFrame();
+            });
+        });
+
+        function updateLabels() {
+            fontSizeVal.textContent = `${fontSize.value}px`;
+            strokeWidthVal.textContent = `${strokeWidth.value}px`;
+        }
+
+        // --- Dragging Logic ---
+
+        canvas.addEventListener('mousedown', handleMouseDown);
+        canvas.addEventListener('mousemove', handleMouseMove);
+        canvas.addEventListener('mouseup', handleMouseUp);
+        canvas.addEventListener('mouseleave', handleMouseUp);
+        
+        // Touch support for mobile
+        canvas.addEventListener('touchstart', handleTouchStart, {passive: false});
+        canvas.addEventListener('touchmove', handleTouchMove, {passive: false});
+        canvas.addEventListener('touchend', handleMouseUp);
+
+        function getMousePos(evt) {
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+            return {
+                x: (evt.clientX - rect.left) * scaleX,
+                y: (evt.clientY - rect.top) * scaleY
+            };
+        }
+
+        function handleMouseDown(e) {
+            startDrag(getMousePos(e));
+        }
+
+        function handleTouchStart(e) {
+            e.preventDefault(); // Prevent scrolling
+            if(e.touches.length > 0) {
+                const rect = canvas.getBoundingClientRect();
+                const scaleX = canvas.width / rect.width;
+                const scaleY = canvas.height / rect.height;
+                const pos = {
+                    x: (e.touches[0].clientX - rect.left) * scaleX,
+                    y: (e.touches[0].clientY - rect.top) * scaleY
+                };
+                startDrag(pos);
+            }
+        }
+
+        function startDrag(pos) {
+            if (!textMetric || isProcessing) return;
+
+            // Hit test with some padding
+            if (pos.x >= textMetric.left && pos.x <= textMetric.right &&
+                pos.y >= textMetric.top && pos.y <= textMetric.bottom) {
+                
+                isDragging = true;
+                dragStart = pos;
+                textPosStart = { ...textPos };
+                
+                canvas.style.cursor = 'grabbing';
+            }
+        }
+
+        function handleMouseMove(e) {
+            moveDrag(getMousePos(e));
+        }
+
+        function handleTouchMove(e) {
+            e.preventDefault();
+            if(e.touches.length > 0) {
+                const rect = canvas.getBoundingClientRect();
+                const scaleX = canvas.width / rect.width;
+                const scaleY = canvas.height / rect.height;
+                const pos = {
+                    x: (e.touches[0].clientX - rect.left) * scaleX,
+                    y: (e.touches[0].clientY - rect.top) * scaleY
+                };
+                moveDrag(pos);
+            }
+        }
+
+        function moveDrag(pos) {
+            if (isProcessing) return;
+
+            if (isDragging) {
+                // Calculate delta in canvas pixels
+                const dx = pos.x - dragStart.x;
+                const dy = pos.y - dragStart.y;
+
+                // Convert delta to percentage of canvas size
+                const percentDx = (dx / canvas.width) * 100;
+                const percentDy = (dy / canvas.height) * 100;
+
+                // Calculate new position
+                let newX = textPosStart.x + percentDx;
+                let newY = textPosStart.y + percentDy;
+
+                // Clamp values between 0 and 100
+                newX = Math.max(0, Math.min(100, newX));
+                newY = Math.max(0, Math.min(100, newY));
+
+                // Update state
+                textPos.x = newX;
+                textPos.y = newY;
+                
+                if (!isPlaying) drawFrame();
+
+            } else {
+                // Hover effect logic
+                if (textMetric && 
+                    pos.x >= textMetric.left && pos.x <= textMetric.right &&
+                    pos.y >= textMetric.top && pos.y <= textMetric.bottom) {
+                    canvas.style.cursor = 'grab';
+                } else {
+                    canvas.style.cursor = 'default';
+                }
+            }
+        }
+
+        function handleMouseUp() {
+            isDragging = false;
+            canvas.style.cursor = 'default';
+        }
+
+
+        // --- Playback Controls ---
+
+        playPauseBtn.addEventListener('click', togglePlay);
+        
+        seekBar.addEventListener('input', () => {
+            sourceVideo.currentTime = seekBar.value;
+            if (!isPlaying) drawFrame();
+            updateTimeDisplay();
+        });
+
+        sourceVideo.addEventListener('timeupdate', () => {
+            if (!isProcessing) {
+                seekBar.value = sourceVideo.currentTime;
+                updateTimeDisplay();
+            }
+        });
+
+        sourceVideo.addEventListener('ended', () => {
+            isPlaying = false;
+            updatePlayIcon();
+            if (isProcessing) {
+                stopRecording();
+            }
+        });
+
+        // --- Core Functions ---
+
+        function togglePlay() {
+            if (sourceVideo.paused) {
+                sourceVideo.play();
+                isPlaying = true;
+                drawLoop();
+            } else {
+                sourceVideo.pause();
+                isPlaying = false;
+                cancelAnimationFrame(animationId);
+            }
+            updatePlayIcon();
+        }
+
+        function updatePlayIcon() {
+            if (isPlaying) {
+                playIcon.classList.add('hidden');
+                pauseIcon.classList.remove('hidden');
+            } else {
+                playIcon.classList.remove('hidden');
+                pauseIcon.classList.add('hidden');
+            }
+        }
+
+        function updateTimeDisplay() {
+            const cur = formatTime(sourceVideo.currentTime);
+            const dur = formatTime(sourceVideo.duration);
+            videoTime.textContent = `${cur} / ${dur}`;
+        }
+
+        function formatTime(seconds) {
+            const m = Math.floor(seconds / 60);
+            const s = Math.floor(seconds % 60);
+            return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+        }
+
+        // The Drawing Loop
+        function drawLoop() {
+            if (isPlaying || isProcessing) {
+                drawFrame();
+                animationId = requestAnimationFrame(drawLoop);
+            }
+        }
+
+        function drawFrame() {
+            // 1. Draw Video Frame
+            ctx.drawImage(sourceVideo, 0, 0, canvas.width, canvas.height);
+
+            // 2. Draw Text Overlay
+            const text = textInput.value;
+            const size = parseInt(fontSize.value, 10);
+            const font = fontFamily.value;
+            
+            // Calc Position from state
+            const x = (canvas.width * textPos.x) / 100;
+            const y = (canvas.height * textPos.y) / 100;
+
+            ctx.font = `bold ${size}px ${font}`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            // Calculate metrics for Hit Test (update global state)
+            const measurements = ctx.measureText(text);
+            const w = measurements.width;
+            const h = size; 
+            const padding = 10; 
+
+            textMetric = {
+                left: x - w / 2 - padding,
+                right: x + w / 2 + padding,
+                top: y - h / 2 - padding,
+                bottom: y + h / 2 + padding
+            };
+
+            // Stroke
+            if (strokeWidth.value > 0) {
+                ctx.strokeStyle = strokeColor.value;
+                ctx.lineWidth = parseInt(strokeWidth.value, 10);
+                ctx.lineJoin = 'round';
+                ctx.strokeText(text, x, y);
+            }
+
+            // Fill
+            ctx.fillStyle = textColor.value;
+            ctx.fillText(text, x, y);
+
+            // If processing, update progress UI
+            if (isProcessing) {
+                const percent = Math.round((sourceVideo.currentTime / sourceVideo.duration) * 100);
+                progressText.textContent = `${percent}%`;
+            }
+        }
+
+        // --- Recording Logic ---
+
+        renderBtn.addEventListener('click', startRecording);
+
+        function startRecording() {
+            if (isProcessing) return;
+            
+            // UI Setup
+            isProcessing = true;
+            processingOverlay.classList.remove('hidden');
+            downloadArea.classList.add('hidden');
+            renderBtn.disabled = true;
+            videoInput.disabled = true;
+            
+            // Prepare playback
+            sourceVideo.pause();
+            sourceVideo.currentTime = 0;
+            sourceVideo.muted = false; // Unmute to try capturing audio track
+            
+            // Capture Stream
+            const canvasStream = canvas.captureStream(30); 
+            
+            // Try to get audio from the source video
+            let finalStream = canvasStream;
+            
+            if (sourceVideo.mozCaptureStream) {
+                const videoStream = sourceVideo.mozCaptureStream();
+                const audioTrack = videoStream.getAudioTracks()[0];
+                if (audioTrack) finalStream.addTrack(audioTrack);
+            } 
+            else if (sourceVideo.captureStream) {
+                try {
+                    const videoStream = sourceVideo.captureStream();
+                    const audioTrack = videoStream.getAudioTracks()[0];
+                    if (audioTrack) finalStream.addTrack(audioTrack);
+                } catch(e) {
+                    console.warn("Could not capture audio track", e);
+                }
+            }
+
+            // Init Recorder
+            recordedChunks = [];
+            const mimeTypes = [
+                'video/mp4; codecs="avc1.42E01E, mp4a.40.2"',
+                'video/mp4',
+                'video/webm; codecs=vp9',
+                'video/webm'
+            ];
+            
+            let selectedMimeType = '';
+            for (let type of mimeTypes) {
+                if (MediaRecorder.isTypeSupported(type)) {
+                    selectedMimeType = type;
+                    break;
+                }
+            }
+
+            if (!selectedMimeType) {
+                alert("お使いのブラウザは動画の録画に対応していません。");
+                resetProcessingState();
+                return;
+            }
+
+            const options = { mimeType: selectedMimeType };
+            
+            try {
+                mediaRecorder = new MediaRecorder(finalStream, options);
+            } catch (e) {
+                console.error("MediaRecorder init failed", e);
+                alert("録画の初期化に失敗しました。");
+                resetProcessingState();
+                return;
+            }
+
+            mediaRecorder.ondataavailable = (event) => {
+                if (event.data.size > 0) {
+                    recordedChunks.push(event.data);
+                }
+            };
+
+            mediaRecorder.onstop = () => {
+                finalizeVideo(selectedMimeType);
+            };
+
+            // Start Cycle
+            mediaRecorder.start();
+            sourceVideo.play().then(() => {
+                drawLoop(); 
+            }).catch(e => {
+                console.error("Play failed", e);
+                stopRecording(); 
+            });
+        }
+
+        function stopRecording() {
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+                mediaRecorder.stop();
+            }
+            if (animationId) cancelAnimationFrame(animationId);
+            sourceVideo.pause();
+        }
+
+        function finalizeVideo(mimeType) {
+            const blob = new Blob(recordedChunks, { type: mimeType });
+            const url = URL.createObjectURL(blob);
+            const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
+            
+            downloadLink.href = url;
+            downloadLink.download = `text_embedded_video.${ext}`;
+            downloadArea.classList.remove('hidden');
+            
+            resetProcessingState();
+        }
+
+        function resetProcessingState() {
+            isProcessing = false;
+            processingOverlay.classList.add('hidden');
+            renderBtn.disabled = false;
+            videoInput.disabled = false;
+            sourceVideo.muted = true;
+            sourceVideo.currentTime = 0;
+            drawFrame(); 
+        }
+
+    </script>
+</body>
+</html>
